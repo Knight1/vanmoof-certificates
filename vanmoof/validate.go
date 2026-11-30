@@ -110,33 +110,45 @@ func validateAndShowJWT(tokenString string) {
 	fmt.Println()
 }
 
-// knownCAKeys are VanMoof's certificate signing (CA) public keys.
-// Format: hex-encoded 32-byte Ed25519 public key.
-var knownCAKeys = []string{
-	// BLE certificate signing key recovered from the bike; verifies the
-	// Ed25519 signature embedded in every certificate.
-	"29b1f31c07d1c63b124057ebe75a0bc0796259722e5dd9a9a9302ae2061184a0",
-	// The S6's: the key its module checks a certificate with before it lets the app log
-	// in and unlock.
-	"94eddb03d8898edc0be2a588a45dc5983a7b400ddd3e8140adf09dd1860c7007",
+// caKey is one of VanMoof's certificate signing (CA) public keys
+type caKey struct {
+	model string // the bikes that trust it, whose certificates it signs: modelSA5 or modelS6
+	key   string // hex-encoded 32-byte Ed25519 public key
 }
 
-// verifyCertificateSignature reports whether the signature verifies against any
-// known CA key. hasKeys is false when no CA keys are configured.
-func verifyCertificateSignature(signature, payload []byte) (verified, hasKeys bool) {
+// The models a CA key signs certificates for (caKey.model, CertificateResult.Model)
+const (
+	modelSA5 = "SA5"
+	modelS6  = "S6"
+)
+
+// knownCAKeys are VanMoof's certificate signing (CA) public keys. Each signs for one model
+// only, so the key that verifies a certificate tells which bike it's for.
+var knownCAKeys = []caKey{
+	// BLE certificate signing key recovered from the bike; verifies the
+	// Ed25519 signature embedded in every certificate.
+	{modelSA5, "29b1f31c07d1c63b124057ebe75a0bc0796259722e5dd9a9a9302ae2061184a0"},
+	// The S6's: the key its module checks a certificate with before it lets the app log
+	// in and unlock.
+	{modelS6, "94eddb03d8898edc0be2a588a45dc5983a7b400ddd3e8140adf09dd1860c7007"},
+}
+
+// verifyCertificateSignature returns the model of the known CA key the signature verifies
+// against, or "" if none. hasKeys is false when no CA keys are configured.
+func verifyCertificateSignature(signature, payload []byte) (model string, hasKeys bool) {
 	if len(knownCAKeys) == 0 {
-		return false, false
+		return "", false
 	}
-	for _, keyHex := range knownCAKeys {
-		pubKeyBytes, err := hex.DecodeString(keyHex)
+	for _, ca := range knownCAKeys {
+		pubKeyBytes, err := hex.DecodeString(ca.key)
 		if err != nil || len(pubKeyBytes) != ed25519.PublicKeySize {
 			continue
 		}
 		if ed25519.Verify(ed25519.PublicKey(pubKeyBytes), payload, signature) {
-			return true, true
+			return ca.model, true
 		}
 	}
-	return false, true
+	return "", true
 }
 
 // validateCertificateSignature prints detailed signature validation (debug mode)
@@ -152,8 +164,8 @@ func validateCertificateSignature(signature, payload []byte) {
 
 	// Try each known CA public key
 	validated := false
-	for i, keyHex := range knownCAKeys {
-		pubKeyBytes, err := hex.DecodeString(keyHex)
+	for i, ca := range knownCAKeys {
+		pubKeyBytes, err := hex.DecodeString(ca.key)
 		if err != nil || len(pubKeyBytes) != ed25519.PublicKeySize {
 			fmt.Printf("  ✗ CA key %d: Invalid format\n", i+1)
 			continue
@@ -161,7 +173,7 @@ func validateCertificateSignature(signature, payload []byte) {
 
 		pubKey := ed25519.PublicKey(pubKeyBytes)
 		if ed25519.Verify(pubKey, payload, signature) {
-			fmt.Printf("  ✓ Signature VALID with CA key %d\n", i+1)
+			fmt.Printf("  ✓ Signature VALID with CA key %d, the %s's\n", i+1, ca.model)
 			fmt.Printf("    CA Public Key: %x\n", pubKeyBytes)
 			validated = true
 			break

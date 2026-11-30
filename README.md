@@ -99,7 +99,7 @@ Starting at byte 64, the certificate contains a CBOR-encoded map with the follow
 | `f` | string | Frame Module serial number (AFM - Authorized Frame Module) | `"SVTBKLdddddOA"` |
 | `b` | string | Bike Module serial number (ABM - Authorized Bike Module) | `"SVTBKLdddddOA"` |
 | `e` | uint32 | Certificate expiry (Unix timestamp) | `1767668550` |
-| `r` | uint8 | Role/Access level (7-66) | `7` |
+| `r` | uint8 | Role/Access level (see [Access Levels](#access-levels-role-field)) | `7` |
 | `u` | bytes[16] | User UUID (without hyphens) | `uuid3` |
 | `p` | bytes[32] | User's Ed25519 public key | 32-byte public key |
 
@@ -107,8 +107,15 @@ The tool reports a certificate as invalid if a field is missing, appears twice, 
 
 ### Access Levels (Role Field)
 
-The `r` (role) field determines what permissions the certificate grants by assigned the following username "Access Level" to the process accessing the MQTT Broker on the Bike.
-More information here [acl.txt](https://github.com/Knight1/vanmoof-s5-decomp/blob/main/main/docs/acl.txt)
+The `r` (role) field determines what permissions the certificate grants. The SA5 and the S6
+read it differently, so the tool shows a certificate's role the way the bike whose VanMoof
+key signed it does (`Model` in the library's `CheckCertificate` result).
+
+#### SA5
+
+The SA5 gives the process accessing the MQTT broker on the bike the username
+`ble-role-<r>`, whose access its
+[acl.txt](https://github.com/Knight1/vanmoof-s5-decomp/blob/main/main/docs/acl.txt) sets:
 
 | Value | Access Level | Description |
 |-------|--------------|-------------|
@@ -119,7 +126,32 @@ More information here [acl.txt](https://github.com/Knight1/vanmoof-s5-decomp/blo
 | `0x37` | QA Engineer | Full access |
 | `0x42` | R&D Engineer | Full access |
 
-Any other role is shown as unknown, with a warning.
+#### S6
+
+The S6 splits the role in two: its class, `r & 0xFC`, picks the topics the certificate
+gets from the module's role table, and `r & 3` is the BLE link security it requires before
+it allows any (`0`: none, `1`: an encrypted link, `2` and `3`: an encrypted link, most
+likely a bonded one). So an S6 reads Owner `0x07` as class `0x04` with an encrypted,
+bonded link. The S6's firmware names no role; the names are the SA5's for the same values,
+and `0x20`, `0x30` and `0x50` are new:
+
+| Values | Class | Access Level | Description |
+|--------|-------|--------------|-------------|
+| `0x04`-`0x07` | `0x04` | Owner | Standard access |
+| `0x08`-`0x0B` | `0x08` | Guest | Restricted access, for a bike shared with you |
+| `0x10`-`0x13` | `0x10` | Bike Doctor | Its own list of topics: no longer full access as on the SA5 |
+| `0x20`-`0x23` | `0x20` | Engineering 0x20 | Full access, like R&D Engineer, the remote shell included |
+| `0x30`-`0x33` | `0x30` | Engineering 0x30 | Full access, like R&D Engineer, the remote shell included |
+| `0x40`-`0x43` | `0x40` | R&D Engineer | Full access, the remote shell included |
+| `0x50`-`0x53` | `0x50` | Provisioning | The factory's: its own list of topics, with factory reset |
+
+Bike Hunter (`0x16`, class `0x14`) and QA Engineer (`0x37`, class `0x34`) aren't in the
+S6's role table: it refuses such a certificate every topic, which the tool warns about.
+`-debug` shows an S6 certificate's class and the link security it requires.
+
+A role the bike doesn't know is shown as unknown, with a warning. A certificate no known
+key signed, such as one from `-generate`, gets the SA5's name for its role, or else the
+S6's, marked `(S6)`.
 
 ### Certificate Binding
 

@@ -359,8 +359,12 @@ certificate signing (CA) keys, the SA5's and the S6's. In normal mode this is
 silent — a signature neither key verifies is reported as an error on every bike,
 the S6 included, and a valid signature prints nothing. Debug mode additionally
 shows the full signature validation detail. Warnings, such as an expiry more than
-a year away or an unknown role, are listed under the result even when the
-certificate is valid.
+a year away, an unknown role, or one an S6 refuses every topic (Bike Hunter and QA
+Engineer), are listed under the result even when the certificate is valid. The role is
+shown the way the bike whose key signed the certificate reads it, as the SA5 and the S6
+read it differently (see [Access Levels](README.md#access-levels-role-field)); for an S6
+certificate, debug mode also shows the role's class and the BLE link security it
+requires.
 
 
 ### TLS Certificate Revocation
@@ -528,7 +532,7 @@ The config is a JSON file:
 | `public_key` | The Ed25519 public key the certificate authorizes, which then unlocks the bike. Defaults to `signing_key`'s own public half, to authorize your own key |
 | `afm` | The frame module (AFM), normally the frame number |
 | `abm` | The bike module (ABM). Defaults to `afm` |
-| `role` | The access level: a name (`Owner`, `Guest`, `Bike Doctor`, `Bike Hunter`, `QA Engineer`, `R&D Engineer`) or a number (`7`, `0x42`); see [Access Levels](README.md#access-levels-role-field) |
+| `role` | The access level: a name (`Owner`, `Guest`, `Bike Doctor`, `Bike Hunter`, `QA Engineer`, `R&D Engineer`), which is the SA5's value of it and, but for Bike Hunter and QA Engineer, works on an S6 too, or a number (`7`, `0x42`), which an S6-only role such as Provisioning (`0x50`) needs; see [Access Levels](README.md#access-levels-role-field) |
 | `user_uuid` | The user's UUID, hyphenated or not |
 | `validity_days` | Days from now until it expires. Use `expires` instead for an exact time (RFC 3339, e.g. `2027-01-02T15:04:05Z`) |
 | `id` | The certificate's ID; a random one if left out |
@@ -694,7 +698,8 @@ func main() {
 - `CheckCertificate` checks the certificate's signature and expiry, and whatever you
   set in `vanmoof.Expect`: the public key, the bike, and the user (`s.UserID()`). `Valid`
   is false if a check failed, the signature included (VanMoof's keys for the SA5 and the
-  S6 are both known), and `Errors` says why.
+  S6 are both known), and `Errors` says why. `Model` is the model whose key signed it,
+  `"SA5"` or `"S6"`, and `AccessLevel()` names its `Role` the way that bike reads it.
 - `GenerateCertificate` goes the other way: it signs a certificate with a key of your own,
   for a bike whose firmware you've changed to trust that key rather than VanMoof's (see
   [Generate your own certificate](#generate-your-own-certificate-advanced)). A stock bike

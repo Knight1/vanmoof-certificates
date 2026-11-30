@@ -141,6 +141,7 @@ type certResult struct {
 	bikeID    []byte
 	expiry    uint32
 	role      uint8
+	hasRole   bool // the certificate has a role, of the right type and in range
 	userID    []byte
 	publicKey []byte
 
@@ -153,7 +154,8 @@ type certResult struct {
 	bikeIDVerified    bool
 	pubKeyVerified    bool
 	userIDVerified    bool
-	signatureVerified bool // a known CA key verified the signature
+	signatureVerified bool   // a known CA key verified the signature
+	model             string // the model of the CA key that did (modelSA5 or modelS6)
 }
 
 // Expect is what CheckCertificate checks a certificate against. Each field is optional:
@@ -177,7 +179,10 @@ type CertificateResult struct {
 	// is in Errors on every bike.
 	Notes []string
 
-	SignatureVerified bool  // a known VanMoof key verified the signature
+	SignatureVerified bool // a known VanMoof key verified the signature
+	// Model is the bike model whose VanMoof key signed it, "SA5" or "S6", or "" if no known
+	// key did. It decides how the bike reads Role (see AccessLevel).
+	Model             string
 	BikeVerified      bool  // it's for Expect.Bike
 	PublicKeyVerified bool  // it's for Expect.PublicKey
 	UserIDVerified    bool  // it's for Expect.UserID

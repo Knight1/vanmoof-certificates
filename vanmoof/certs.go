@@ -32,9 +32,11 @@ func CheckCertificate(cert string, expect Expect) CertificateResult {
 	return r.result(certData)
 }
 
-// AccessLevel describes the certificate's role, such as "Owner" or "Guest"
+// AccessLevel describes the certificate's role, such as "Owner" or "Guest", as the bike it's
+// for reads it (see Model): an S6 reads it differently than an SA5
 func (r CertificateResult) AccessLevel() string {
-	return getRoleDescription(r.Role)
+	name, _ := roleDescription(r.Role, r.Model)
+	return name
 }
 
 // checkCertificate checks a certificate like CheckCertificate, prints the result, and
@@ -83,10 +85,16 @@ func analyzeCertificate(certStr string, expect Expect) (certResult, []byte, erro
 
 	// Verify the certificate signature against known CA keys (the SA5's and the S6's). A
 	// match is silent, a mismatch is an error.
-	verified, hasKeys := verifyCertificateSignature(r.signature, certData[64:])
-	r.signatureVerified = verified
-	if hasKeys && !verified {
+	model, hasKeys := verifyCertificateSignature(r.signature, certData[64:])
+	r.model, r.signatureVerified = model, model != ""
+	if hasKeys && model == "" {
 		r.errors = append(r.errors, "Signature INVALID: does not verify against any known VanMoof CA key")
+	}
+
+	// Validate the role, unless it's missing or invalid (reported above), for the model whose
+	// key signed it
+	if _, warning := roleDescription(r.role, r.model); r.hasRole && warning != "" {
+		r.warnings = append(r.warnings, warning)
 	}
 	return r, certData, nil
 }
@@ -102,6 +110,7 @@ func (r certResult) result(certData []byte) CertificateResult {
 		Errors:            r.errors,
 		Warnings:          r.warnings,
 		SignatureVerified: r.signatureVerified,
+		Model:             r.model,
 		BikeVerified:      r.bikeIDVerified,
 		PublicKeyVerified: r.pubKeyVerified,
 		UserIDVerified:    r.userIDVerified,
@@ -153,7 +162,7 @@ func parseCertificate(certData []byte, bikes []Bike) certResult {
 	}
 
 	// Extract fields
-	var hasExpiry, hasRole bool
+	var hasExpiry bool
 	for key, value := range rawMap {
 		keyStr, ok := key.(string)
 		if !ok {
@@ -182,7 +191,7 @@ func parseCertificate(certData []byte, bikes []Bike) certResult {
 			}
 		case "r":
 			if v, ok := uintField(&r, "r", value, 8); ok {
-				r.role, hasRole = uint8(v), true
+				r.role, r.hasRole = uint8(v), true
 			}
 		case "u":
 			if v, ok := value.([]byte); ok {
@@ -229,11 +238,6 @@ func parseCertificate(certData []byte, bikes []Bike) certResult {
 		} else if int64(r.expiry) > now+365*24*60*60 {
 			r.warnings = append(r.warnings, fmt.Sprintf("Certificate expiry is suspiciously far in the future (%.1f days)", float64(int64(r.expiry)-now)/86400))
 		}
-	}
-
-	// Validate role, unless it's missing or invalid (reported above)
-	if _, known := roleNames[r.role]; hasRole && !known {
-		r.warnings = append(r.warnings, fmt.Sprintf("Unknown role value: 0x%02X", r.role))
 	}
 
 	// Validate UUID
@@ -340,7 +344,7 @@ func verifyUserID(r *certResult, expectedUserID string) {
 func printCompact(r certResult) {
 	frameIDStr := string(r.frameID)
 	expiryTime := time.Unix(int64(r.expiry), 0)
-	accessLevel := getRoleDescription(r.role)
+	accessLevel, _ := roleDescription(r.role, r.model)
 
 	if len(r.errors) == 0 {
 		parts := []string{RedactID(frameIDStr), accessLevel, "expires " + expiryTime.Format("2006-01-02 15:04:05 MST")}
@@ -433,7 +437,11 @@ func printVerbose(r certResult, certData []byte, expect Expect) {
 
 	expiryTime := time.Unix(int64(r.expiry), 0)
 	fmt.Printf("Certificate Expiry: %s (Unix: %d)\n", expiryTime.Format("2006-01-02 15:04:05 MST"), r.expiry)
-	fmt.Printf("Access Level: %s\n", getRoleDescription(r.role))
+	accessLevel, _ := roleDescription(r.role, r.model)
+	fmt.Printf("Access Level: %s\n", accessLevel)
+	if r.model == modelS6 {
+		fmt.Printf("  S6 role class: 0x%02X, link security it requires: %s\n", r.role&s6RoleClassMask, s6LinkSecurity(r.role))
+	}
 
 	userUUIDStr := formatUUID(r.userID)
 	fmt.Printf("User ID: %s", Redact(userUUIDStr))
@@ -515,8 +523,9 @@ func printVerbose(r certResult, certData []byte, expect Expect) {
 	}
 }
 
-// roleNames are the access levels of the roles a certificate can grant: the bike's MQTT
-// users ble-role-<role> (see acl.txt, linked in the README)
+// roleNames are the access levels of the roles an SA5 certificate can grant: the bike's MQTT
+// users ble-role-<role> (see acl.txt, linked in the README). An S6 reads a role differently,
+// see s6Roles.
 var roleNames = map[uint8]string{
 	0x07: "Owner",
 	0x0B: "Guest",
@@ -526,12 +535,57 @@ var roleNames = map[uint8]string{
 	0x42: "R&D Engineer",
 }
 
-// getRoleDescription returns a human-readable description of the role value
-func getRoleDescription(role uint8) string {
-	if name, ok := roleNames[role]; ok {
-		return name
+// s6RoleClassMask picks a role's class: an S6 looks up role & s6RoleClassMask in its role
+// table, and takes the rest, role & 3, as the link security it requires (s6LinkSecurity)
+const s6RoleClassMask = 0xfc
+
+// s6Roles are the role classes of the S6's role table, each with the topics it allows. The
+// S6 names none of them: these are the SA5's names of the same roles (Owner 0x07 is class
+// 0x04, and so on), and 0x20, 0x30 and 0x50 are new. Any other class, Bike Hunter's (0x14)
+// and QA Engineer's (0x34) included, the S6 refuses every topic.
+var s6Roles = map[uint8]string{
+	0x04: "Owner",
+	0x08: "Guest",
+	0x10: "Bike Doctor",
+	0x20: "Engineering 0x20", // full access, like R&D Engineer
+	0x30: "Engineering 0x30", // full access, like R&D Engineer
+	0x40: "R&D Engineer",
+	0x50: "Provisioning", // the factory's: factory reset, and a list of topics
+}
+
+// roleDescription returns the name of the role as a bike of model reads it (modelSA5,
+// modelS6, or "" when the model isn't known), and a warning if that bike won't grant it
+// anything. An unknown model's role is the SA5's, or else the S6's, if either has it.
+func roleDescription(role uint8, model string) (name, warning string) {
+	saName, saKnown := roleNames[role]
+	s6Name, s6Known := s6Roles[role&s6RoleClassMask]
+	switch {
+	case model == modelS6 && s6Known:
+		return s6Name, ""
+	case model == modelS6 && saKnown:
+		return saName + " (no access on an S6)", fmt.Sprintf("Role 0x%02X (%s) has no access on an S6, which refuses it every topic", role, saName)
+	case model == modelS6:
+		return fmt.Sprintf("Unknown Role (0x%02X)", role), fmt.Sprintf("Unknown role value: 0x%02X, which an S6 refuses every topic", role)
+	case saKnown:
+		return saName, ""
+	case model == "" && s6Known:
+		return s6Name + " (S6)", ""
 	}
-	return fmt.Sprintf("Unknown Role (0x%02X)", role)
+	return fmt.Sprintf("Unknown Role (0x%02X)", role), fmt.Sprintf("Unknown role value: 0x%02X", role)
+}
+
+// s6LinkSecurity describes the BLE link security an S6 requires of a certificate's role
+// (role & 3) before it allows any topic: 1 encryption, and 2 a level only an encrypted
+// link reaches that, most likely, is a bonded one
+func s6LinkSecurity(role uint8) string {
+	switch role & 3 {
+	case 0:
+		return "none"
+	case 1:
+		return "an encrypted link"
+	default:
+		return "an encrypted link, most likely a bonded one"
+	}
 }
 
 // formatUUID formats a 16-byte UUID into standard hyphenated format

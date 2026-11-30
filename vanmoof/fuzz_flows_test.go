@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,28 +26,36 @@ import (
 
 // A certificate is only valid if each of its fields is right: of its type and in range, not
 // expired, for the bike and key expected, and signed by VanMoof. What CheckCertificate says
-// it contains is then what it does.
+// it contains is then what it does, the model is the one whose key signed it (an SA5's, or
+// with s6 an S6's), and a role that model's bike doesn't grant anything comes with a warning.
 func FuzzCertificateFields(f *testing.F) {
-	ca := trustTestCA(f)
+	ca, s6CA := trustTestCA(f), trustTestCAFor(f, modelS6)
 	user := make([]byte, 16)
 	user[6], user[8] = 0x40, 0x80
 	key, other := make([]byte, 32), make([]byte, 32)
 	key[0], other[0] = 1, 2
 	inAWeek := uint64(time.Now().Add(7 * 24 * time.Hour).Unix())
-	f.Add(uint64(123456), "BBBBBB00001AA", "BBBBBB00001AA", inAWeek, uint64(7), user, key, true)
-	f.Add(uint64(1)<<32, "AAAAA000001AA", "AAAAA000001AA", inAWeek, uint64(0x107), user, key, false)
-	f.Add(uint64(0), "", "x", uint64(1), uint64(255), user[:15], key[:31], true)
-	f.Add(uint64(7), "AAAAA000001AA", "BBBBBB00001AA", uint64(1)<<40, uint64(11), make([]byte, 16), other, false)
-	f.Add(uint64(math.MaxUint32), "BBBBBB00001AA", "SVTBKL00001OA", uint64(math.MaxUint32), uint64(0x42), user, key, true)
+	f.Add(uint64(123456), "BBBBBB00001AA", "BBBBBB00001AA", inAWeek, uint64(7), user, key, true, false)
+	f.Add(uint64(1)<<32, "AAAAA000001AA", "AAAAA000001AA", inAWeek, uint64(0x107), user, key, false, false)
+	f.Add(uint64(0), "", "x", uint64(1), uint64(255), user[:15], key[:31], true, true)
+	f.Add(uint64(7), "AAAAA000001AA", "BBBBBB00001AA", uint64(1)<<40, uint64(11), make([]byte, 16), other, false, true)
+	f.Add(uint64(math.MaxUint32), "BBBBBB00001AA", "SVTBKL00001OA", uint64(math.MaxUint32), uint64(0x42), user, key, true, false)
+	f.Add(uint64(42), "TVSEF000001TA", "TVSEF000001TA", inAWeek, uint64(0x07), user, key, true, true)
+	f.Add(uint64(43), "TVSEF000001TA", "TVSEF000001TA", inAWeek, uint64(0x16), user, key, true, true)
+	f.Add(uint64(44), "TVSEF000001TA", "TVSEF000001TA", inAWeek, uint64(0x52), user, key, true, true)
 
-	f.Fuzz(func(t *testing.T, id uint64, frame, bike string, expiry, role uint64, user, key []byte, signed bool) {
+	f.Fuzz(func(t *testing.T, id uint64, frame, bike string, expiry, role uint64, user, key []byte, signed, s6 bool) {
 		payload, err := cbor.Marshal(map[string]any{"i": id, "f": frame, "b": bike, "e": expiry, "r": role, "u": user, "p": key})
 		if err != nil {
 			t.Skip()
 		}
 		signature := make([]byte, ed25519.SignatureSize)
-		if signed {
-			signature = ed25519.Sign(ca, payload)
+		model := ""
+		switch {
+		case signed && s6:
+			signature, model = ed25519.Sign(s6CA, payload), modelS6
+		case signed:
+			signature, model = ed25519.Sign(ca, payload), modelSA5
 		}
 		cert := base64.StdEncoding.EncodeToString(append(signature, payload...))
 
@@ -64,6 +73,15 @@ func FuzzCertificateFields(f *testing.F) {
 			case res.ID != uint32(id) || res.FrameModule != frame || res.BikeModule != bike || res.Expires.Unix() != int64(expiry) ||
 				res.Role != uint8(role) || !bytes.Equal(res.UserID, user) || !bytes.Equal(res.PublicKey, key):
 				t.Errorf("result %+v isn't what the certificate has", res)
+			case res.Model != model:
+				t.Errorf("model %q, signed with the %q key", res.Model, model)
+			}
+			_, saKnown := roleNames[uint8(role)]
+			_, s6Known := s6Roles[uint8(role)&s6RoleClassMask]
+			if known := (model == modelS6 && s6Known) || (model == modelSA5 && saKnown); known == slices.ContainsFunc(res.Warnings, func(w string) bool {
+				return strings.Contains(strings.ToLower(w), "role")
+			}) {
+				t.Errorf("role 0x%02X on the %s: known %v, warnings %q", role, model, known, res.Warnings)
 			}
 		}
 		if !bytes.Equal(key, other) && CheckCertificate(cert, Expect{PublicKey: base64.StdEncoding.EncodeToString(other)}).Valid {

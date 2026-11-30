@@ -56,15 +56,21 @@ func signedCert(t *testing.T, key ed25519.PrivateKey, payload []byte) string {
 	return base64.StdEncoding.EncodeToString(append(signature, payload...))
 }
 
-// trustTestCA adds a throwaway CA key to knownCAKeys for the duration of the test
+// trustTestCA adds a throwaway CA key, an SA5's, to knownCAKeys for the duration of the test
 func trustTestCA(t testing.TB) ed25519.PrivateKey {
+	t.Helper()
+	return trustTestCAFor(t, modelSA5)
+}
+
+// trustTestCAFor adds a throwaway CA key for model to knownCAKeys for the duration of the test
+func trustTestCAFor(t testing.TB, model string) ed25519.PrivateKey {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	old := knownCAKeys
-	knownCAKeys = append(append([]string{}, old...), hex.EncodeToString(pub))
+	knownCAKeys = append(slices.Clone(old), caKey{model, hex.EncodeToString(pub)})
 	t.Cleanup(func() { knownCAKeys = old })
 	return priv
 }
@@ -160,33 +166,93 @@ func TestProcessCertificateVerdict(t *testing.T) {
 	}
 }
 
-// Each role the bike knows (its MQTT users ble-role-<role>, see acl.txt) is reported by
-// name without a warning, and any other one as unknown, with a warning
+// Each role the bike knows is reported by name without a warning, and any other one with a
+// warning. The bike is the one whose key signed the certificate: an SA5 knows the roles of
+// its MQTT users ble-role-<role> (see acl.txt), and an S6 looks up the role's class (role &
+// 0xfc) in its role table, which has new classes and lacks Bike Hunter and QA Engineer. A
+// certificate no known key signed gets the SA5's role, or else the S6's.
 func TestCertificateRoles(t *testing.T) {
-	ca := trustTestCA(t)
-	roles := map[uint64]string{
-		7:  "Owner",
-		11: "Guest",
-		17: "Bike Doctor",
-		22: "Bike Hunter",
-		55: "QA Engineer",
-		66: "R&D Engineer",
+	sa5, s6 := trustTestCAFor(t, modelSA5), trustTestCAFor(t, modelS6)
+	tests := []struct {
+		role    uint64
+		sa5, s6 string // the access level for each, and with a warning if it has ", warning: " and its start
+		unknown string // signed by no known key
+	}{
+		{0x07, "Owner", "Owner", "Owner"},
+		{0x0B, "Guest", "Guest", "Guest"},
+		{0x11, "Bike Doctor", "Bike Doctor", "Bike Doctor"},
+		{0x16, "Bike Hunter", "Bike Hunter (no access on an S6), warning: Role 0x16 (Bike Hunter) has no access on an S6", "Bike Hunter"},
+		{0x37, "QA Engineer", "QA Engineer (no access on an S6), warning: Role 0x37 (QA Engineer) has no access", "QA Engineer"},
+		{0x42, "R&D Engineer", "R&D Engineer", "R&D Engineer"},
+		// The S6 reads the class, whatever the link security
+		{0x04, "Unknown Role (0x04), warning: Unknown role value: 0x04", "Owner", "Owner (S6)"},
+		{0x09, "Unknown Role (0x09), warning: Unknown role value: 0x09", "Guest", "Guest (S6)"},
+		{0x40, "Unknown Role (0x40), warning: Unknown role value: 0x40", "R&D Engineer", "R&D Engineer (S6)"},
+		// and has new ones
+		{0x20, "Unknown Role (0x20), warning: Unknown role value: 0x20", "Engineering 0x20", "Engineering 0x20 (S6)"},
+		{0x33, "Unknown Role (0x33), warning: Unknown role value: 0x33", "Engineering 0x30", "Engineering 0x30 (S6)"},
+		{0x52, "Unknown Role (0x52), warning: Unknown role value: 0x52", "Provisioning", "Provisioning (S6)"},
 		// Shown in hex
-		0x00: "Unknown Role (0x00)",
-		0x0F: "Unknown Role (0x0F)",
-		0xFF: "Unknown Role (0xFF)",
+		{0x00, "Unknown Role (0x00), warning: Unknown role value: 0x00",
+			"Unknown Role (0x00), warning: Unknown role value: 0x00, which an S6 refuses every topic", "Unknown Role (0x00), warning: Unknown role value: 0x00"},
+		{0xFF, "Unknown Role (0xFF), warning: Unknown role value: 0xFF",
+			"Unknown Role (0xFF), warning: Unknown role value: 0xFF, which an S6", "Unknown Role (0xFF), warning: Unknown role value: 0xFF"},
 	}
-	for role, name := range roles {
+	for _, tt := range tests {
+		fields := testCertFields("BBBBBB00001AA")
+		fields["r"] = tt.role
+		for _, c := range []struct {
+			model string
+			key   ed25519.PrivateKey
+			want  string
+		}{{modelSA5, sa5, tt.sa5}, {modelS6, s6, tt.s6}, {"", nil, tt.unknown}} {
+			cert := testCert(t, c.key, fields)
+			keys := knownCAKeys
+			if c.key == nil {
+				keys = nil // so the random signature doesn't make it invalid
+			}
+			res := withCAKeys(keys, func() CertificateResult { return CheckCertificate(cert, Expect{}) })
+			level, warning, _ := strings.Cut(c.want, ", warning: ")
+			if !res.Valid || res.Model != c.model || res.AccessLevel() != level || (warning == "") != (len(res.Warnings) == 0) ||
+				(warning != "" && (len(res.Warnings) != 1 || !strings.HasPrefix(res.Warnings[0], warning))) {
+				t.Errorf("role 0x%02X, %q's: valid = %v, model %q, access level %q, warnings %q; want %q", tt.role, c.model, res.Valid, res.Model, res.AccessLevel(), res.Warnings, c.want)
+			}
+		}
+	}
+}
+
+// withCAKeys runs f with knownCAKeys set to keys
+func withCAKeys[T any](keys []caKey, f func() T) T {
+	old := knownCAKeys
+	knownCAKeys = keys
+	defer func() { knownCAKeys = old }()
+	return f()
+}
+
+// The S6 takes the rest of the role, role & 3, as the link security it requires, which
+// debug output shows for an S6 certificate along with the role's class, and the output
+// says which model's key signed it
+func TestS6LinkSecurity(t *testing.T) {
+	s6 := trustTestCAFor(t, modelS6)
+	for role, want := range map[uint64]string{
+		0x04: "S6 role class: 0x04, link security it requires: none",
+		0x11: "S6 role class: 0x10, link security it requires: an encrypted link\n",
+		0x42: "S6 role class: 0x40, link security it requires: an encrypted link, most likely a bonded one",
+		0x07: "S6 role class: 0x04, link security it requires: an encrypted link, most likely a bonded one",
+	} {
 		fields := testCertFields("BBBBBB00001AA")
 		fields["r"] = role
-		res := CheckCertificate(testCert(t, ca, fields), Expect{})
-		wantWarnings := 0
-		if strings.HasPrefix(name, "Unknown") {
-			wantWarnings = 1
+		out := captureStdout(t, func() { checkCertificate(testCert(t, s6, fields), Expect{}, true) })
+		if !strings.Contains(out, want) || !strings.Contains(out, "the S6's") {
+			t.Errorf("role 0x%02X: output lacks %q:\n%s", role, want, out)
 		}
-		if !res.Valid || res.AccessLevel() != name || len(res.Warnings) != wantWarnings {
-			t.Errorf("role %d: valid = %v, access level %q, warnings %q; want %q", role, res.Valid, res.AccessLevel(), res.Warnings, name)
-		}
+	}
+
+	// Not for an SA5 certificate
+	sa5 := trustTestCA(t)
+	out := captureStdout(t, func() { checkCertificate(testCert(t, sa5, testCertFields("BBBBBB00001AA")), Expect{}, true) })
+	if strings.Contains(out, "S6 role class") || !strings.Contains(out, "the SA5's") {
+		t.Errorf("SA5 certificate:\n%s", out)
 	}
 }
 
@@ -402,10 +468,10 @@ func TestCAKeys(t *testing.T) {
 	ca := trustTestCA(t)
 	cert := testCert(t, ca, testCertFields("BBBBBB00001AA"))
 
-	knownCAKeys = append([]string{"not a key"}, knownCAKeys...)
+	knownCAKeys = append([]caKey{{modelSA5, "not a key"}}, knownCAKeys...)
 	var res CertificateResult
 	out := captureStdout(t, func() { res = checkCertificate(cert, Expect{}, true) })
-	if !res.Valid || !res.SignatureVerified || !strings.Contains(out, "✗ CA key 1: Invalid format") || !strings.Contains(out, "✓ Signature VALID with CA key 4") {
+	if !res.Valid || !res.SignatureVerified || !strings.Contains(out, "✗ CA key 1: Invalid format") || !strings.Contains(out, "✓ Signature VALID with CA key 4, the SA5's") {
 		t.Errorf("valid = %v, signature verified = %v:\n%s", res.Valid, res.SignatureVerified, out)
 	}
 
@@ -423,12 +489,12 @@ func TestCAKeys(t *testing.T) {
 // The known CA keys are Ed25519 public keys, the SA5's and the S6's
 func TestKnownCAKeys(t *testing.T) {
 	s6Key, _ := base64.StdEncoding.DecodeString("lO3bA9iJjtwL4qWIpF3FmDp7QA3dPoFArfCd0YYMcAc=")
-	want := []string{"29b1f31c07d1c63b124057ebe75a0bc0796259722e5dd9a9a9302ae2061184a0", hex.EncodeToString(s6Key)}
+	want := []caKey{{modelSA5, "29b1f31c07d1c63b124057ebe75a0bc0796259722e5dd9a9a9302ae2061184a0"}, {modelS6, hex.EncodeToString(s6Key)}}
 	if !slices.Equal(knownCAKeys, want) {
 		t.Errorf("knownCAKeys = %q, want %q", knownCAKeys, want)
 	}
 	for _, k := range knownCAKeys {
-		if b, err := hex.DecodeString(k); err != nil || len(b) != ed25519.PublicKeySize {
+		if b, err := hex.DecodeString(k.key); err != nil || len(b) != ed25519.PublicKeySize {
 			t.Errorf("CA key %q isn't a 32-byte hex Ed25519 key: %v", k, err)
 		}
 	}
