@@ -45,7 +45,7 @@ puts it into `$(go env GOPATH)/bin`.
 | `1` | Something failed: logging in, getting your bikes, a certificate request, a certificate check (`Certificate INVALID`), or accepting or declining an invitation. That includes a VanMoof server the tool refused, as its TLS certificate is revoked or can't be confirmed not to be |
 | `2` | Invalid flags or flag values |
 
-Optional lookups (bikes shared with you, pending sharing invitations, bike messages) don't change the exit status: if one fails, the tool prints a warning and carries on.
+Optional lookups (the vehicle registry with your S6s and the bikes shared with you, pending sharing invitations, bike messages) don't change the exit status: if one fails, the tool prints a warning and carries on.
 
 ## Requirements
 
@@ -325,15 +325,23 @@ Debug output lists the account's bikes with their name, BLE profile and model (f
 its frame shape, with whether it works with Find My where that's known). A bike
 shared with you shows how long it's shared (times in UTC): one from `getCustomerData`
 (such as an S3, with a role other than `owner`) with its role, and one from the
-Vehicle Registry API (S5/S6) with its owner:
+Vehicle Registry API (S5/S6) with its owner. `getCustomerData` doesn't list S6 bikes at
+all, not even your own: only the Vehicle Registry API does, and it marks one of yours
+`yours`:
 
 ```
 [DEBUG] Retrieved 2 bikes: 1 owned, 1 shared with you
 [DEBUG]   SVTBKL00001OA "My bike": ELECTRIFIED_2022 (S5, Find My)
 [DEBUG]   ASY0000002 "Borrowed S3": ELECTRIFIED_2020 (S3, no Find My), shared with you as user until 2026-11-03 15:04 UTC (7 days left)
-[DEBUG] Retrieved 1 shared vehicles
+[DEBUG] Retrieved 2 vehicles from the vehicle registry (S6s and shared bikes)
+[DEBUG]   TVSEF000001TA "My S6": ELECTRIFIED_2025 (S6, Find My), yours
 [DEBUG]   SVTBKL00003OA "Their bike": ELECTRIFIED_2025 (S6, Find My), shared by Alice until 2026-12-01 12:00 UTC (35 days left)
 ```
+
+If the Vehicle Registry API can't be reached, the tool warns
+(`Couldn't look up your bikes in VanMoof's vehicle registry, which lists the S6s and the
+bikes shared with you: ...`) and carries on with the bikes of `getCustomerData`, so
+your S6s are missing from that run.
 
 A sharing that hasn't started yet shows `from` its start, one without an end
 `without end`, and one that's over `(expired)`. `-redact` hides the names, and any
@@ -678,9 +686,11 @@ func main() {
   The session renews its tokens when they expire, so save them again after using it.
   Once it can't renew them, its methods return `vanmoof.ErrLoginRequired` (check with
   `errors.Is`).
-- `Bikes` returns the account's own bikes, then the ones shared with it. If it can't
-  look up the shared ones, it returns the own ones along with an error wrapping
-  `vanmoof.ErrSharedBikes`.
+- `Bikes` returns the account's bikes from `getCustomerData`, then those only the
+  vehicle registry lists: its S6s (`getCustomerData` leaves them out, even your own,
+  which have no `Owner`) and the bikes shared with it. If it can't look up the registry,
+  it returns those of `getCustomerData` along with an error wrapping
+  `vanmoof.ErrSharedBikes`, so an S6 is missing.
 - `CheckCertificate` checks the certificate's signature and expiry, and whatever you
   set in `vanmoof.Expect`: the public key, the bike, and the user (`s.UserID()`). `Valid`
   is false if a check failed, the signature included (VanMoof's keys for the SA5 and the

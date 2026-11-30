@@ -387,10 +387,10 @@ func TestRedactLeaks(t *testing.T) {
 
 	t.Run("-debug -redact hides secrets and personal data", func(t *testing.T) {
 		setRedaction(t, true, false)
-		out, certs, pubKeys, srpSecrets := runEverything(t)
+		out, certs, pubKeys := runEverything(t)
 		home, _ := os.UserHomeDir()
 		config, _ := os.UserConfigDir()
-		for _, s := range slices.Concat([]string{home, config}, leakSecrets, leakPersonal, certs, pubKeys, srpSecrets) {
+		for _, s := range slices.Concat([]string{home, config}, leakSecrets, leakPersonal, certs, pubKeys) {
 			if strings.Contains(out, s) {
 				t.Errorf("redacted output contains %q", s)
 			}

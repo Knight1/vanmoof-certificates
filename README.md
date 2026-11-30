@@ -15,7 +15,7 @@ Pull Requests are welcome! ❤️
 - Saves your key pair, the certificates, BLE keys, bike messages and `getCustomerData` response in its cache, a folder in your config directory such as `~/.config/vanmoof-certificates` rather than in your home directory (encrypted with `VANMOOF_CACHE_KEY`, or unencrypted only if you accept that with `-cleartext-keys`), and requests every certificate for the saved key pair, so a BLE app needs the private key only once (`-new-key` makes a new one, `-show-saved` shows what's saved)
 - Retrieve and filter SA5 and S6 bikes from your account
 - List, accept and decline bike sharing invitations (`-invitations`)
-- Support for shared/guest bikes via VanMoof's Vehicle Registry API (debug mode shows how long each is shared)
+- Lists S6 bikes, your own included, and shared/guest bikes via VanMoof's Vehicle Registry API, the only API that has S6s (`getCustomerData` leaves them out); debug mode shows how long each is shared
 - Generate Ed25519 key pairs
 - Create and parse bike certificates
 - Generate a self-signed certificate with a key of your own from a JSON config (`-generate`): advanced, for a bike whose module firmware you've changed to trust your key, since a stock bike trusts only VanMoof's
@@ -85,9 +85,9 @@ The CA signing public keys are:
 | S5/A5 (SA5) and earlier, recovered from the bike's BLE certificate, the same across all certificates | `29b1f31c07d1c63b124057ebe75a0bc0796259722e5dd9a9a9302ae2061184a0` | `KbHzHAfRxjsSQFfr51oLwHliWXIuXdmpqTAq4gYRhKA=` |
 | S6, the key its module checks a certificate with before it lets the app log in and unlock | `94eddb03d8898edc0be2a588a45dc5983a7b400ddd3e8140adf09dd1860c7007` | `lO3bA9iJjtwL4qWIpF3FmDp7QA3dPoFArfCd0YYMcAc=` |
 
-Every parsed certificate's signature is verified against this key; a mismatch is
-flagged as an error (silent on success). Run with `-debug` for full verification detail.
-No S6 signing key is known yet, so S6 certificates are reported with the signature not verified.
+Every parsed certificate's signature is verified against these keys; a signature that neither
+verifies is flagged as an error (silent on success), on an S6 as on any other bike. Run
+with `-debug` for full verification detail.
 
 ### CBOR Payload Structure
 
