@@ -6,7 +6,7 @@ toolchain go1.27.2
 
 require (
 	github.com/fxamacker/cbor/v2 v2.10.0
-	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	golang.org/x/crypto v0.59.0
 	golang.org/x/term v0.48.0
 )
