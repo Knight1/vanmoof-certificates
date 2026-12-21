@@ -200,6 +200,7 @@ const (
 	leakMAC2       = "C0:FF:EE:00:00:02"
 	leakMAC3       = "C0:FF:EE:00:00:03"
 	leakBLEKey     = "1eaf1eaf1eaf1eaf1eaf1eaf1eaf1eaf"
+	leakUserKeyID  = 48151623
 	leakPasscode   = "LeakPasscode42"
 	leakMessage    = "LeakMessageContent42"
 	leakSA5Frame   = "LEAKYA12345ZZ"
@@ -255,7 +256,7 @@ func fakeVanMoof(t *testing.T) (certs, pubKeys *[]string) {
 		},
 		"bikeDetails": []map[string]any{
 			{"id": leakSA5ID, "name": leakSA5Name, "frameNumber": leakSA5Frame, "macAddress": leakMAC, "bleProfile": "ELECTRIFIED_2022", "key": map[string]string{"encryptionKey": leakBLEKey, "passcode": leakPasscode}},
-			{"id": leakS3ID, "name": leakS3Name, "frameNumber": leakS3Frame, "macAddress": leakMAC2, "bleProfile": "ELECTRIFIED_2021", "key": map[string]string{"encryptionKey": leakBLEKey, "passcode": leakPasscode}},
+			{"id": leakS3ID, "name": leakS3Name, "frameNumber": leakS3Frame, "macAddress": leakMAC2, "bleProfile": "ELECTRIFIED_2021", "key": map[string]any{"encryptionKey": leakBLEKey, "passcode": leakPasscode, "userKeyId": leakUserKeyID}},
 			{"id": leakS2ID, "name": leakS2Name, "frameNumber": leakS2Frame, "macAddress": leakMAC3, "bleProfile": "ELECTRIFIED_2018", "key": map[string]string{"encryptionKey": ""}},
 		},
 	}})
@@ -359,7 +360,7 @@ var (
 	leakPersonal = []string{leakEmail, leakUUID, strings.ReplaceAll(leakUUID, "-", ""), leakName, leakPhone,
 		leakSA5Name, leakS3Name, leakS2Name, leakSharedName, leakRiderName, leakOwnerName, leakOwnerEmail, leakOwnerUUID,
 		leakMAC, leakMAC2, leakMAC3, leakSA5Frame, leakS6Frame, leakS3Frame, leakS2Frame, leakOtherFrame, leakECU,
-		fmt.Sprint(leakSA5ID), fmt.Sprint(leakS3ID), fmt.Sprint(leakS2ID),
+		fmt.Sprint(leakUserKeyID), fmt.Sprint(leakSA5ID), fmt.Sprint(leakS3ID), fmt.Sprint(leakS2ID),
 		leakInviteGUID, leakInvitedName, leakInvitedFrame, fmt.Sprint(leakInvitedID)}
 	privKeyLine = regexp.MustCompile(`Privkey = (\S+)`)
 )

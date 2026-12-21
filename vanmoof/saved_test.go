@@ -91,7 +91,7 @@ func TestCacheSavesEverything(t *testing.T) {
 			t.Errorf("%s: saved %+v", frame, b)
 		}
 	}
-	if b := savedBikeOf(account, leakS3Frame); b == nil || b.BLEKey != leakBLEKey || b.Model != "S3/X3" {
+	if b := savedBikeOf(account, leakS3Frame); b == nil || b.BLEKey != leakBLEKey || b.UserKeyID == nil || *b.UserKeyID != leakUserKeyID || b.Model != "S3/X3" {
 		t.Errorf("S3: saved %+v", b)
 	}
 	if data, ok := customerDataCache.load(leakEmail, false); !ok || !bytes.Contains(data, []byte(leakName)) {

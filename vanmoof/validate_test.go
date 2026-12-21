@@ -12,7 +12,8 @@ func TestLooksLikeFrameNumber(t *testing.T) {
 	}{
 		{"BBBBBB00001AA", true}, // SA5: 6 letters + 5 digits + 2 letters
 		{"AAAAA000001AA", true}, // S6 (and some SA5s): 5 letters + 6 digits + 2 letters
-		{"ASY0000000", true},    // older bikes: 3 letters + 7 digits
+		{"ASY0000000", true},    // S3: 3 letters + 7 digits
+		{"AST0000000", true},    // S2: the same
 		{"", false},
 		{"asy0000000", false},
 		{"ASY 0000000", false},
@@ -26,8 +27,10 @@ func TestLooksLikeFrameNumber(t *testing.T) {
 	}
 
 	// ValidateFrameNumber stays strict: certificates and -framenumber are SA5/S6 only
-	if ValidateFrameNumber("ASY0000000") {
-		t.Error("ValidateFrameNumber accepts a pre-S5 frame number")
+	for _, s := range []string{"ASY0000000", "AST0000000"} {
+		if ValidateFrameNumber(s) {
+			t.Errorf("ValidateFrameNumber accepts the pre-S5 frame number %s", s)
+		}
 	}
 }
 

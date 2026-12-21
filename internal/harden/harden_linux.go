@@ -1,6 +1,7 @@
 //go:build linux
 
-package main
+// Package harden keeps the process's secrets off disk
+package harden
 
 import (
 	"fmt"
@@ -9,13 +10,13 @@ import (
 	"github.com/Knight1/vanmoof-certificates/vanmoof"
 )
 
-// lockMemory and limitCoreDumps are the syscalls hardenMemoryImpl makes; tests replace them.
+// lockMemory and limitCoreDumps are the syscalls Memory makes; tests replace them.
 var (
 	lockMemory     = syscall.Mlockall
 	limitCoreDumps = syscall.Setrlimit
 )
 
-// hardenMemoryImpl keeps the process's secrets off disk, best-effort. It locks all of the
+// Memory keeps the process's secrets off disk, best-effort. It locks all of the
 // process's memory into RAM (mlockall) so nothing is swapped out, and sets the core-dump
 // size to zero so a crash can't write memory to a core file. It locks the whole process
 // because Go moves stacks and copies strings around, so an individual secret can't be
@@ -23,7 +24,7 @@ var (
 //
 // mlockall needs RLIMIT_MEMLOCK headroom, which an unprivileged user often lacks (raise it
 // with "ulimit -l", or ignore it where there's no swap), so a failure is only a warning.
-func hardenMemoryImpl(debug bool) {
+func Memory(debug bool) {
 	if err := limitCoreDumps(syscall.RLIMIT_CORE, &syscall.Rlimit{Cur: 0, Max: 0}); err != nil {
 		if debug {
 			fmt.Printf("[DEBUG] Couldn't disable core dumps: %v\n", vanmoof.ScrubText(err.Error()))

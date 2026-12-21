@@ -102,6 +102,9 @@ func printStaticKeys(details []BikeDetail, authToken string, account *savedAccou
 			fmt.Printf("macAddress: %s\n", Redact(d.MacAddress))
 			fmt.Printf("model: %s%s\n", printable(bikeModel(d.BleProfile, d.FrameShape)), findMySuffix(d.BleProfile))
 			fmt.Printf("bleSecret: %s\n", secret)
+			if d.Key.UserKeyID != nil {
+				fmt.Printf("userKeyId: %s\n", Redact(fmt.Sprint(*d.Key.UserKeyID)))
+			}
 
 			// No key set yet on a non-certificate (pre-S5) bike means the key itself may
 			// be waiting as a bike message, delivered next time the bike connects over BLE.

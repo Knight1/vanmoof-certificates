@@ -128,3 +128,55 @@ func TestIsCertOnlyProfile(t *testing.T) {
 		}
 	}
 }
+
+// The older bikes as getCustomerData returns them: an S3's key has an ID, which is shown
+// and saved, also for a key saved without it before, and an S2's has none
+func TestOlderBikes(t *testing.T) {
+	const s3Key, s2Key = "00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221100"
+	respondWith(t, func(r *http.Request) (*http.Response, error) {
+		return httpResponse(r, http.StatusOK, `{"data":{"uuid":"`+leakUUID+`","bikes":[],"bikeDetails":[`+
+			`{"id":1,"name":"Three","frameNumber":"ASY0000000","frameSerial":null,"mainEcuSerial":null,"macAddress":"00:11:22:33:44:55",`+
+			`"bleProfile":"ELECTRIFIED_2020","bleVersion":null,"frameShape":"S","controller":"2020 S","messagesViaBLE":"BLEv2",`+
+			`"key":{"encryptionKey":"`+s3Key+`","passcode":"001122334455","userKeyId":3}},`+
+			`{"id":2,"name":"Two","frameNumber":"AST0000000","frameSerial":null,"mainEcuSerial":null,"macAddress":"00:11:22:33:44:66",`+
+			`"bleProfile":"ELECTRIFIED_2018","bleVersion":null,"frameShape":"S","controller":"2017 S","messagesViaBLE":"BLEv1",`+
+			`"key":{"encryptionKey":"`+s2Key+`","passcode":"ffeeddccbbaa"}}]}}`), nil
+	})
+	data, err := fetchCustomerData(leakAuthToken, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	details := data.Data.BikeDetails
+
+	account := savedAccount{Bikes: []savedBike{{FrameNumber: "ASY0000000", BLEKey: s3Key}}}
+	account.setBLEKeys(details)
+	s3, s2 := savedBikeOf(account, "ASY0000000"), savedBikeOf(account, "AST0000000")
+	if s3 == nil || s3.Model != "S3" || s3.BLEKey != s3Key || s3.UserKeyID == nil || *s3.UserKeyID != 3 || s3.Updated.IsZero() {
+		t.Errorf("saved S3 %+v", s3)
+	}
+	if s2 == nil || s2.Model != "S2" || s2.BLEKey != s2Key || s2.UserKeyID != nil {
+		t.Errorf("saved S2 %+v", s2)
+	}
+
+	// The same keys again change nothing
+	updated := s3.Updated
+	data, err = fetchCustomerData(leakAuthToken, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account.setBLEKeys(data.Data.BikeDetails)
+	if s3 := savedBikeOf(account, "ASY0000000"); !s3.Updated.Equal(updated) {
+		t.Error("the unchanged key of the S3 was saved as updated")
+	}
+
+	for filter, want := range map[string]string{
+		"ASY0000000": "bikeName: Three\nframeNumber: ASY0000000\nmacAddress: 00:11:22:33:44:55\nmodel: S3 (no Find My)\nbleSecret: " + s3Key + "\nuserKeyId: 3\n\n",
+		"AST0000000": "bikeName: Two\nframeNumber: AST0000000\nmacAddress: 00:11:22:33:44:66\nmodel: S2 (no Find My)\nbleSecret: " + s2Key + "\n\n",
+	} {
+		var err error
+		out := captureStdout(t, func() { err = printStaticKeys(details, leakAuthToken, &account, Options{BikeFilter: filter}) })
+		if err != nil || out != want {
+			t.Errorf("-bikes %s: err = %v, output:\n%s\nwant:\n%s", filter, err, out, want)
+		}
+	}
+}

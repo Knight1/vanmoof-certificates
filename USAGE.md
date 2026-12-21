@@ -105,7 +105,7 @@ The folder has these files (file permissions `0600`), with an entry for each acc
 | File | What it holds |
 |------|---------------|
 | `tokens.json` | The tokens, to log in without the password |
-| `bikes.json` | The key pair the certificates are requested for, and for each bike its latest valid certificate (with the key pair it's for), its BLE key (S4 and older), and the bike messages `-show-keys` found waiting for it |
+| `bikes.json` | The key pair the certificates are requested for, and for each bike its latest valid certificate (with the key pair it's for), its BLE key (S4 and older) with its ID if it has one, and the bike messages `-show-keys` found waiting for it |
 | `customer_data.json` | The account's `getCustomerData` response |
 
 The certificates are requested for the saved key pair, so a BLE app needs its private key
@@ -233,7 +233,11 @@ frameNumber: ASY0000000
 macAddress: 00:11:22:33:44:55
 model: S3 (Find My)
 bleSecret: 00112233445566778899aabbccddeeff
+userKeyId: 1
 ```
+
+`userKeyId` is the ID the bike knows the key by. A BLE client for the S3/X3 needs it along
+with the key; it's only shown if VanMoof gives one, which it doesn't for an S2/X2.
 
 `model` is the bike's model for its frame shape (`frameShape`: `S` or `X`, e.g. an S3 or an
 X3, or for the SA5 `S` or `A`, an S5 or an A5; both, `S3/X3` or `SA5`, if VanMoof doesn't

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"time"
 )
 
@@ -93,15 +94,16 @@ func (a *savedAccount) setCertificate(bike Bike, cert string, expires time.Time,
 	b.Updated = time.Now()
 }
 
-// setBLEKeys saves the BLE keys of the account's bikes that use one (S4 and older), from
+// setBLEKeys saves the BLE keys, and their IDs, of the account's bikes that use one (S4 and older), from
 // its customer data
 func (a *savedAccount) setBLEKeys(details []BikeDetail) {
 	for _, d := range filterKeyBikes(details) {
 		if d.Key.EncryptionKey == "" || d.FrameNumber == "" {
 			continue
 		}
-		if b := a.staticBike(d); b.BLEKey != d.Key.EncryptionKey {
-			b.BLEKey, b.Updated = d.Key.EncryptionKey, time.Now()
+		b := a.staticBike(d)
+		if b.BLEKey != d.Key.EncryptionKey || !reflect.DeepEqual(b.UserKeyID, d.Key.UserKeyID) {
+			b.BLEKey, b.UserKeyID, b.Updated = d.Key.EncryptionKey, d.Key.UserKeyID, time.Now()
 		}
 	}
 }

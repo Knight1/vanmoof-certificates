@@ -65,6 +65,9 @@ type BikeDetail struct {
 	MessagesViaBLE string `json:"messagesViaBLE"`
 	Key            struct {
 		EncryptionKey string `json:"encryptionKey"`
+		// UserKeyID is the ID the bike knows the key by, which a BLE client needs along
+		// with it on an S3/X3. nil if VanMoof gives none, as for an S2/X2.
+		UserKeyID *int `json:"userKeyId"`
 	} `json:"key"`
 }
 
@@ -239,6 +242,7 @@ type savedBike struct {
 	PublicKey    string        `json:"public_key,omitempty"`  // the key the certificate is for
 	PrivateKey   string        `json:"private_key,omitempty"` // its private key, unless it was given with -pubkey
 	BLEKey       string        `json:"ble_key,omitempty"`
+	UserKeyID    *int          `json:"user_key_id,omitempty"` // the BLE key's ID, if it has one
 	BikeMessages []BikeMessage `json:"bike_messages,omitempty"`
 	Updated      time.Time     `json:"updated,omitzero"`
 }

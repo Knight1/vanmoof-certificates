@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Knight1/vanmoof-certificates/internal/harden"
 	"github.com/Knight1/vanmoof-certificates/vanmoof"
 )
 
@@ -22,9 +23,9 @@ const (
 // exit is os.Exit, which TestMainExits replaces to run main
 var exit = os.Exit
 
-// hardenMemory keeps secrets out of swap and core dumps (see main_harden_*.go); tests
+// hardenMemory keeps secrets out of swap and core dumps (see internal/harden); tests
 // replace it with a no-op, since locking memory per test run is pointless and may fail
-var hardenMemory = hardenMemoryImpl
+var hardenMemory = harden.Memory
 
 func main() {
 	exit(run(os.Args[1:]))
