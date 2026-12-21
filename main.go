@@ -10,8 +10,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/Knight1/vanmoof-certificates/internal/harden"
 	"github.com/Knight1/vanmoof-certificates/vanmoof"
+	"github.com/Knight1/vanmoof-certificates/vanmoof/harden"
 )
 
 // Exit statuses: 1 when something failed, 2 for invalid flags (as the flag package does)
@@ -23,7 +23,7 @@ const (
 // exit is os.Exit, which TestMainExits replaces to run main
 var exit = os.Exit
 
-// hardenMemory keeps secrets out of swap and core dumps (see internal/harden); tests
+// hardenMemory keeps secrets out of swap and core dumps (see vanmoof/harden); tests
 // replace it with a no-op, since locking memory per test run is pointless and may fail
 var hardenMemory = harden.Memory
 

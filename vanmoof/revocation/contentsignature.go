@@ -1,4 +1,4 @@
-package vanmoof
+package revocation
 
 import (
 	"bytes"
@@ -58,7 +58,7 @@ type contentSignature struct {
 
 // verifyContentSignature fetches the certificate chain sig names and checks that it signs
 // content. The chain needs no protection of its own: it has to chain up to the root.
-func (c *revocationChecker) verifyContentSignature(content []byte, sig contentSignature) error {
+func (c *Checker) verifyContentSignature(content []byte, sig contentSignature) error {
 	chain, err := c.fetch(sig.X5U, nil)
 	if err != nil {
 		return err

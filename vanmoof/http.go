@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/Knight1/vanmoof-certificates/vanmoof/revocation"
 )
 
 func (e *httpError) Error() string {
@@ -49,8 +51,8 @@ func doHTTPRequest(method, url string, body io.Reader, headers map[string]string
 		}
 	}
 
-	// The transport checks the servers' TLS certificates for revocation (see revocation.go)
-	transport, checker := checkedTransport(http.DefaultTransport)
+	// The transport checks the servers' TLS certificates for revocation (see revocation)
+	transport, checker := revocation.Transport(http.DefaultTransport)
 	client := &http.Client{
 		Transport: transport,
 		Timeout:   30 * time.Second,
@@ -77,7 +79,9 @@ func doHTTPRequest(method, url string, body io.Reader, headers map[string]string
 
 	if debug {
 		if checker != nil && resp.TLS != nil {
-			checker.print(resp.TLS)
+			for _, line := range checker.Report(resp.TLS) {
+				fmt.Printf("[DEBUG] %s\n", printable(line))
+			}
 		}
 		fmt.Printf("[DEBUG] Response status: %d\n", resp.StatusCode)
 

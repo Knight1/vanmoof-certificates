@@ -2,7 +2,6 @@ package vanmoof
 
 import (
 	"bytes"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,7 +16,7 @@ import (
 )
 
 // The tests never reach the network or the real cache, and never wait for input: a request
-// fails unless the test answers it (fakeVanMoof, newRevocationServers), they start with an
+// fails unless the test answers it (such as with fakeVanMoof), they start with an
 // empty home directory, with the config directory (where the cache is) in it, without
 // VANMOOF_CACHE_KEY and VANMOOF_PASSWORD, and with standard input closed (setStdin and
 // typePassword give the prompts their input)
@@ -37,8 +36,6 @@ func TestMain(m *testing.M) {
 	http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("the test tried to reach %s", r.URL.Host)
 	})
-	contentSignatureRoots = x509.NewCertPool() // OneCRL is signed by the tests' own content signer
-	contentSignatureRoots.AddCert(testContentSigner.root)
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

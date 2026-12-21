@@ -1,4 +1,4 @@
-package vanmoof
+package revocation
 
 import (
 	"bytes"
